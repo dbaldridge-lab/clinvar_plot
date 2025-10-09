@@ -1,20 +1,22 @@
 #!/usr/bin/env python3
 """
 ClinVar Stacked Area Chart Generator - Optimized Version
-Efficiently processes ClinVar variant data from 2015-2025
+Processes ClinVar variant data from 2015-2025
 """
 
 import os
 import pandas as pd
 import matplotlib.pyplot as plt
 from pathlib import Path
+from datetime import datetime
+import json
 
 # Ensure we're in the correct directory
 os.chdir(Path(__file__).parent)
 
 # Configuration
 DATA_DIR = "data"
-YEARS = list(range(2015, 2026))  # 2015-2025
+YEARS = list(range(2015, datetime.now().year + 1))  # 2015 to current year
 
 # Color scheme from original notebook
 COLORS = {
@@ -25,29 +27,56 @@ COLORS = {
     'Uncertain significance': '#A9A9A9'  # Dark grey for VUS
 }
 
-def process_year_efficiently(year):
-    """Process a single year's data efficiently using chunked reading"""
-    filename = f"variant_summary_{year}-10.txt"
+def get_cached_data(year_month):
+    """Check if cached JSON exists and load it"""
+    json_cache_path = Path(DATA_DIR) / f"variant_summary_{year_month}.json"
+    if json_cache_path.exists():
+        try:
+            with open(json_cache_path, 'r') as f:
+                return json.load(f)
+        except:
+            return None
+    return None
+
+def save_cached_data(year_month, data):
+    """Save data to JSON cache"""
+    json_cache_path = Path(DATA_DIR) / f"variant_summary_{year_month}.json"
+    # Convert numpy int64 to regular int for JSON serialization
+    json_data = {k: int(v) for k, v in data.items()}
+    with open(json_cache_path, 'w') as f:
+        json.dump(json_data, f, indent=2)
+
+def process_year(year):
+    """Process a single year's data using chunked reading of compressed files"""
+    current_month = datetime.now().strftime("%m")
+    year_month = f"{year}-{current_month}"
+    filename = f"variant_summary_{year_month}.txt.gz"
     filepath = Path(DATA_DIR) / filename
+
+    # Check if cached results exist
+    cached_data = get_cached_data(year_month)
+    if cached_data:
+        print(f"Using cached data for {year_month}: {sum(cached_data.values()):,} variants")
+        return cached_data
 
     if not filepath.exists():
         print(f"Warning: {filepath} not found, skipping {year}")
         return None
 
-    print(f"Processing {year}...", end=" ")
+    print(f"Processing {year_month}...", end=" ")
 
     # Categories to count
     categories = ['Pathogenic', 'Likely pathogenic', 'Uncertain significance', 'Likely benign', 'Benign']
     counts = {cat: 0 for cat in categories}
 
     try:
-        # Read in chunks to manage memory
+        # Read compressed files in chunks to manage memory
         chunk_size = 50000
         total_processed = 0
 
         for chunk in pd.read_csv(filepath, sep='\t', chunksize=chunk_size,
                                 usecols=['Type', 'ClinicalSignificance', 'Stop', 'Start'],
-                                low_memory=False):
+                                low_memory=False, compression='gzip'):
 
             # Filter for indels and SNVs
             filtered = chunk[chunk['Type'].str.contains('indel|single nucleotide variant', case=False, na=False)]
@@ -63,6 +92,10 @@ def process_year_efficiently(year):
 
         total_variants = sum(counts.values())
         print(f"{total_variants:,} variants")
+
+        # Save to cache
+        save_cached_data(year_month, counts)
+
         return counts
 
     except Exception as e:
@@ -82,18 +115,19 @@ def create_chart(data_dict, output_filename):
             y_data[cat].append(year_data.get(cat, 0))
 
     # Create plot
-    plt.figure(figsize=(12, 6))
+    plt.figure(figsize=(8, 6))
 
     plot_colors = [COLORS.get(cat, '#7f7f7f') for cat in categories]
     y_arrays = [y_data[cat] for cat in categories]
 
-    plt.stackplot(years, *y_arrays, colors=plot_colors, labels=categories, alpha=0.8)
+    plt.stackplot(years, *y_arrays, colors=plot_colors, labels=categories, alpha=0.7)
 
     # Formatting
     plt.legend(loc='upper left', frameon=True, fancybox=True, shadow=True)
     plt.xlabel('Year', fontsize=12)
     plt.ylabel('Number of Variants', fontsize=12)
-    plt.title('ClinVar Variants by Clinical Significance (2015-2025)', fontsize=14, fontweight='bold')
+    end_year = datetime.now().year
+    plt.title(f'ClinVar Variants by Clinical Significance (2015-{end_year})', fontsize=14, fontweight='bold')
 
     # Format y-axis
     ax = plt.gca()
@@ -108,7 +142,7 @@ def create_chart(data_dict, output_filename):
 
     # Save chart
     plt.savefig(output_filename, dpi=300, format='png', bbox_inches='tight')
-    print(f"\n✅ Chart saved as: {output_filename}")
+    print(f"\nChart saved as: {output_filename}")
 
     return plt.gcf()
 
@@ -131,29 +165,20 @@ def print_summary(data_dict):
         growth = last_total / first_total if first_total > 0 else 0
         print(f"\nGrowth from {years[0]} to {years[-1]}: {growth:.1f}x")
 
+
 def main():
     """Main function"""
-    print("ClinVar Chart Generator - Optimized Version")
-    print("=" * 50)
 
+    print("Processing data files...")
     # Process all years
     all_data = {}
     for year in YEARS:
-        counts = process_year_efficiently(year)
+        counts = process_year(year)
         all_data[year] = counts
 
-    # Filter out failed years
-    valid_data = {year: data for year, data in all_data.items() if data is not None}
-
-    print_summary(valid_data)
-
-    # Generate chart
-    if valid_data:
-        output_file = "clinvar_clinical_significance_oct2024.png"
-        create_chart(valid_data, output_file)
-        print(f"📊 Processing complete! Chart includes {len(valid_data)} years of data.")
-    else:
-        print("❌ No valid data found!")
-
+    # Generate final chart with all data
+    output_file = "clinvar_chart.png"
+    create_chart(all_data, output_file)
+    
 if __name__ == "__main__":
     main()

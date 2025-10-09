@@ -101,11 +101,6 @@ def download_recent_years(output_dir="data"):
 
     return downloaded_files
 
-# Decompress file
-def decompress_file(gz_path, output_path):
-    with gzip.open(gz_path, 'rb') as f_in, open(output_path, 'wb') as f_out:
-        f_out.write(f_in.read())
-
 # Parse and clean
 def process_file(txt_path, csv_path):
     df = pd.read_csv(txt_path, sep="\t", low_memory=False)
@@ -175,5 +170,4 @@ if __name__ == "__main__":
         # Original behavior - download and process current data only
         os.makedirs("data", exist_ok=True)
         download_file(URL, OUTPUT_GZ)
-        decompress_file(OUTPUT_GZ, OUTPUT_TXT)
         process_file(OUTPUT_TXT, PROCESSED_CSV)
