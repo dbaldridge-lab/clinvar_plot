@@ -2,7 +2,7 @@ name: Update ClinVar Plot
 
 on:
   schedule:
-    - cron: '0 3 1 * *'  # First day of every month at 3am UTC
+    - cron: '0 3 8 * *'  # 8th day of every month at 3am UTC
   workflow_dispatch:      # Allow manual trigger
 
 jobs:
